@@ -28,6 +28,7 @@ use std::ffi::c_ulong;
 #[cfg(any(debug_assertions, feature = "devtools"))]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
+  cell::RefCell,
   collections::HashMap,
   rc::Rc,
   sync::{Arc, Mutex},
@@ -37,10 +38,10 @@ use webkit2gtk::WebInspectorExt;
 use webkit2gtk::{
   AutoplayPolicy, CookieManagerExt, InputMethodContextExt, LoadEvent, NavigationPolicyDecision,
   NavigationPolicyDecisionExt, NetworkProxyMode, NetworkProxySettings, PolicyDecisionType,
-  PrintOperationExt, SettingsExt, URIRequest, URIRequestExt, UserContentInjectedFrames,
-  UserContentManager, UserContentManagerExt, UserScript, UserScriptInjectionTime,
-  WebContextExt as Webkit2gtkWeContextExt, WebView, WebViewExt, WebsiteDataManagerExt,
-  WebsiteDataManagerExtManual, WebsitePolicies,
+  PrintOperationExt, SettingsExt, SnapshotOptions, SnapshotRegion, URIRequest, URIRequestExt,
+  UserContentInjectedFrames, UserContentManager, UserContentManagerExt, UserScript,
+  UserScriptInjectionTime, WebContextExt as Webkit2gtkWeContextExt, WebView, WebViewExt,
+  WebsiteDataManagerExt, WebsiteDataManagerExtManual, WebsitePolicies,
 };
 use webkit2gtk_sys::{
   webkit_get_major_version, webkit_get_micro_version, webkit_get_minor_version,
@@ -680,6 +681,37 @@ impl InnerWebView {
     let print = webkit2gtk::PrintOperation::new(&self.webview);
     print.run_dialog(None::<&gtk::Window>);
     Ok(())
+  }
+
+  pub fn capture_screenshot_png(&self) -> Result<Vec<u8>> {
+    let result = Rc::new(RefCell::new(None));
+    let result_for_callback = result.clone();
+    let cancellable: Option<&Cancellable> = None;
+    self.webview.snapshot(
+      SnapshotRegion::Visible,
+      SnapshotOptions::NONE,
+      cancellable,
+      move |snapshot_result| {
+        let png = snapshot_result.map_err(Error::from).and_then(|surface| {
+          let mut bytes = Vec::new();
+          surface.write_to_png(&mut bytes).map_err(|err| {
+            Error::Message(format!("failed to encode WebKitGTK snapshot as PNG: {err}"))
+          })?;
+          Ok(bytes)
+        });
+        *result_for_callback.borrow_mut() = Some(png);
+      },
+    );
+
+    while result.borrow().is_none() {
+      gtk::main_iteration_do(true);
+    }
+
+    let png = result
+      .borrow_mut()
+      .take()
+      .unwrap_or_else(|| Err(Error::Message("WebKitGTK snapshot did not complete".into())));
+    png
   }
 
   pub fn url(&self) -> Result<String> {

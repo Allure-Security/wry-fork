@@ -2020,6 +2020,17 @@ impl WebView {
     self.webview.eval(js, Some(callback))
   }
 
+  /// Capture the visible webview contents as PNG bytes.
+  ///
+  /// ## Platform-specific
+  ///
+  /// - **Linux**: Uses WebKitGTK's snapshot API.
+  /// - Other platforms: Unsupported for now in this fork.
+  #[cfg(gtk)]
+  pub fn capture_screenshot_png(&self) -> Result<Vec<u8>> {
+    self.webview.capture_screenshot_png()
+  }
+
   /// Launch print modal for the webview content.
   pub fn print(&self) -> Result<()> {
     self.webview.print()
